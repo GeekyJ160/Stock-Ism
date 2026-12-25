@@ -6,7 +6,6 @@ import {
   CATEGORIES,
   INSTRUMENTS,
   PULSE_LINES,
-  SIGNALS,
   bookVolatility,
   breakdownText,
   capitalInsight,
@@ -14,7 +13,6 @@ import {
   formatPct,
   formatPrice,
   formatStamp,
-  inProfile,
   instrument,
   parseCapital,
   pulseFromQuotes,
@@ -22,8 +20,6 @@ import {
   sectorBoards,
   sectorShort,
   setupTitle,
-  signalById,
-  signalForTicker,
   trendCopy,
   type AlertItem,
   type Category,
@@ -31,9 +27,16 @@ import {
   type Frequency,
   type Quote,
   type RiskMode,
-  type Signal,
   KIND_CATEGORY,
 } from "@/lib/stockism/model";
+import {
+  SIGNAL_METHODOLOGY,
+  computeLiveSignals,
+  liveInProfile,
+  liveSignalById,
+  liveSignalForTicker,
+  type LiveSignal,
+} from "@/lib/stockism/signals";
 import { allAlerts, useStock } from "@/lib/stockism/store";
 
 export function HomeScreen() {
@@ -42,10 +45,12 @@ export function HomeScreen() {
   const extra = useStock((state) => state.extra);
   const pulse = useStock((state) => state.pulse);
   const quotes = useStock((state) => state.quotes);
+  const feed = useStock((state) => state.feed);
   const setScreen = useStock((state) => state.setScreen);
   const openSignal = useStock((state) => state.openSignal);
   const patchProfile = useStock((state) => state.patchProfile);
-  const visible = visibleSignals(profile.risk, profile.categories);
+  const live = feed.ok ? computeLiveSignals(quotes) : [];
+  const visible = visibleSignals(live, profile.risk, profile.categories);
   const top = visible.slice(0, 3);
   const alerts = allAlerts(extra).filter(
     (alert) => !read.includes(alert.id) && profile.categories.includes(alert.category),
@@ -78,10 +83,12 @@ export function HomeScreen() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <Eyebrow>Today’s Key Signals</Eyebrow>
-            <p className="mt-2 text-sm text-muted">High-probability setups detected across multiple sectors.</p>
+            <p className="mt-2 text-sm text-muted">Top live setups by setup score.</p>
           </div>
         </div>
-        {top.length === 0 ? (
+        {!feed.ok ? (
+          <p className="mt-4 text-sm text-muted">Waiting on live quotes — signals appear once the feed is up.{feed.error ? ` Last error: ${feed.error}` : ""}</p>
+        ) : top.length === 0 ? (
           <p className="mt-4 text-sm text-muted">No active signals inside this profile.</p>
         ) : (
           <ul className="mt-4 divide-y divide-line">
@@ -103,9 +110,9 @@ export function HomeScreen() {
                       <p className="truncate text-sm text-muted">{setupTitle(signal, item)}</p>
                     </div>
                     <span
-                      className={`font-mono text-sm tabular-nums ${signal.probability >= 70 ? "text-heat" : "text-fg"}`}
+                      className={`font-mono text-sm tabular-nums ${signal.score >= 70 ? "text-heat" : "text-fg"}`}
                     >
-                      {signal.probability}%
+                      {signal.score}%
                     </span>
                     <ChevronRight className="size-4 text-faint" aria-hidden="true" />
                   </button>
@@ -167,6 +174,7 @@ export function HomeScreen() {
 export function SignalsScreen() {
   const profile = useStock((state) => state.profile);
   const quotes = useStock((state) => state.quotes);
+  const feed = useStock((state) => state.feed);
   const openSignal = useStock((state) => state.openSignal);
   const [sector, setSector] = useState("All");
   const [prob, setProb] = useState(0);
@@ -175,23 +183,24 @@ export function SignalsScreen() {
   const [profileOnly, setProfileOnly] = useState(true);
 
   const sectors = ["All", ...new Set(INSTRUMENTS.map((item) => item.sector))];
-  const list = SIGNALS.filter((signal) => {
+  const live = feed.ok ? computeLiveSignals(quotes) : [];
+  const list = live.filter((signal) => {
     const item = instrument(signal.ticker);
     if (!profile.categories.includes(KIND_CATEGORY[signal.kind])) return false;
-    if (profileOnly && !inProfile(signal, profile.risk)) return false;
+    if (profileOnly && !liveInProfile(signal, profile.risk)) return false;
     if (sector !== "All" && item.sector !== sector) return false;
-    if (signal.probability < prob) return false;
+    if (signal.score < prob) return false;
     if (vol !== "Any" && signal.volatility !== vol) return false;
     if (trend !== "Any" && signal.trendStrength !== trend) return false;
     return true;
-  }).sort((a, b) => b.probability - a.probability);
+  }).sort((a, b) => b.score - a.score);
 
   return (
     <div className="grid gap-4">
       <header>
         <Eyebrow>Signals</Eyebrow>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Active Signals</h1>
-        <p className="mt-2 text-sm text-muted">Real-time opportunities detected by the system.</p>
+        <p className="mt-2 text-sm text-muted">Scores computed from today's live Yahoo quotes.</p>
       </header>
 
       <div>
@@ -204,9 +213,9 @@ export function SignalsScreen() {
           ))}
         </div>
         <div className="scroll-x mt-2 flex flex-nowrap gap-2">
-          <Chip on={prob === 0} onClick={() => setProb(0)}>Any probability</Chip>
-          <Chip on={prob === 60} onClick={() => setProb(60)}>60%+</Chip>
-          <Chip on={prob === 70} onClick={() => setProb(70)}>70%+</Chip>
+          <Chip on={prob === 0} onClick={() => setProb(0)}>Any score</Chip>
+          <Chip on={prob === 60} onClick={() => setProb(60)}>60+</Chip>
+          <Chip on={prob === 70} onClick={() => setProb(70)}>70+</Chip>
           {["Any", "Low", "Moderate", "High"].map((item) => (
             <Chip key={`v-${item}`} on={vol === item} onClick={() => setVol(item)}>
               {item === "Any" ? "Any volatility" : item}
@@ -223,7 +232,16 @@ export function SignalsScreen() {
         </div>
       </div>
 
-      {list.length === 0 ? (
+      {!feed.ok ? (
+        <EmptyState
+          title="Live quotes unavailable"
+          body={
+            feed.error
+              ? `Signals are computed from the live Yahoo feed. When it reconnects, scores appear here — no placeholder numbers are shown. Last error: ${feed.error}`
+              : "Signals are computed from the live Yahoo feed. When it reconnects, scores appear here — no placeholder numbers are shown."
+          }
+        />
+      ) : list.length === 0 ? (
         <EmptyState
           title="No Active Signals"
           body="System scanning. New opportunities will appear soon."
@@ -242,17 +260,20 @@ export function SignalsScreen() {
           }
         />
       ) : (
-        <ul className="grid gap-3">
-          {list.map((signal) => (
-            <SignalCard
-              key={signal.id}
-              signal={signal}
-              quote={quotes[signal.ticker]}
-              capital={profile.capital}
-              onOpen={() => openSignal(signal.id)}
-            />
-          ))}
-        </ul>
+        <>
+          <ul className="grid gap-3">
+            {list.map((signal) => (
+              <SignalCard
+                key={signal.id}
+                signal={signal}
+                quote={quotes[signal.ticker]}
+                capital={profile.capital}
+                onOpen={() => openSignal(signal.id)}
+              />
+            ))}
+          </ul>
+          <p className="text-xs leading-relaxed text-faint">{SIGNAL_METHODOLOGY}</p>
+        </>
       )}
     </div>
   );
@@ -264,7 +285,7 @@ function SignalCard({
   capital,
   onOpen,
 }: {
-  signal: Signal;
+  signal: LiveSignal;
   quote: Quote;
   capital: number;
   onOpen: () => void;
@@ -285,16 +306,16 @@ function SignalCard({
             </p>
           </div>
           <div className="text-right">
-            <p className="font-mono text-xs text-faint">Probability</p>
-            <p className={`font-mono text-2xl tabular-nums ${signal.probability >= 70 ? "text-heat" : "text-fg"}`}>
-              {signal.probability}%
+            <p className="font-mono text-xs text-faint">Setup score</p>
+            <p className={`font-mono text-2xl tabular-nums ${signal.score >= 70 ? "text-heat" : "text-fg"}`}>
+              {signal.score}%
             </p>
           </div>
         </div>
         <p className="mt-3 text-sm text-muted">
           Trend Strength: {signal.trendStrength} · Volatility: {signal.volatility}
         </p>
-        <p className="mt-3 text-sm leading-relaxed text-fg">AI Note: {signal.note}</p>
+        <p className="mt-3 text-sm leading-relaxed text-fg">Signal note: {signal.note}</p>
         <p className="mt-2 text-sm text-faint">Capital-Aware Insight: {capitalInsight(capital, "card")}</p>
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Spark values={quote.series} up={quote.changePct >= 0} />
@@ -310,9 +331,11 @@ function SignalCard({
 export function DetailScreen() {
   const selectedId = useStock((state) => state.selectedId);
   const quotes = useStock((state) => state.quotes);
+  const feed = useStock((state) => state.feed);
   const capital = useStock((state) => state.profile.capital);
   const setScreen = useStock((state) => state.setScreen);
-  const signal = selectedId ? signalById(selectedId) : undefined;
+  const live = feed.ok ? computeLiveSignals(quotes) : [];
+  const signal = selectedId ? liveSignalById(live, selectedId) : undefined;
 
   if (!signal) {
     return (
@@ -348,16 +371,16 @@ export function DetailScreen() {
           <p className="mt-2 text-sm text-muted">{trendCopy(signal)}</p>
         </Card>
         <Card>
-          <Eyebrow>Volume</Eyebrow>
-          <p className="mt-2 text-lg font-medium">Volume Status: {signal.volumeStatus}</p>
-          <p className="mt-2 text-sm text-muted">{signal.volumeCopy}</p>
+          <Eyebrow>Session Range</Eyebrow>
+          <p className="mt-2 text-lg font-medium">Range: {signal.rangePct}%</p>
+          <p className="mt-2 text-sm text-muted">Intraday high-low range from today's live series.</p>
         </Card>
         <Card>
-          <Eyebrow>Pattern Match</Eyebrow>
-          <p className="mt-2 font-mono text-3xl tabular-nums text-heat">{signal.pattern}%</p>
-          <p className="mt-2 text-sm text-muted">Historical continuation in similar setups.</p>
+          <Eyebrow>Trend Consistency</Eyebrow>
+          <p className="mt-2 font-mono text-3xl tabular-nums text-heat">{signal.consistency}%</p>
+          <p className="mt-2 text-sm text-muted">Share of today's intraday steps moving with the trend.</p>
           <div className="mt-3">
-            <Meter score={signal.pattern} />
+            <Meter score={signal.consistency} />
           </div>
         </Card>
         <Card>
@@ -371,7 +394,7 @@ export function DetailScreen() {
         </Card>
       </div>
       <Card>
-        <Eyebrow>AI Commentary</Eyebrow>
+        <Eyebrow>Commentary</Eyebrow>
         <p className="mt-3 text-base leading-relaxed">“{signal.commentary}”</p>
       </Card>
       <Card>
@@ -380,8 +403,9 @@ export function DetailScreen() {
         <p className="mt-2 text-sm text-faint">{secondaryCapitalLine(capital)}</p>
       </Card>
       <p className="text-xs text-faint">
-        Session prices from Yahoo Finance. The scan is a model, not investment advice.
+        Session prices from Yahoo Finance. The scan is a heuristic, not investment advice.
       </p>
+      <p className="text-xs leading-relaxed text-faint">{SIGNAL_METHODOLOGY}</p>
     </div>
   );
 }
@@ -421,8 +445,10 @@ function PriceChart({ series, up }: { series: number[]; up: boolean }) {
 
 export function ScannerScreen() {
   const quotes = useStock((state) => state.quotes);
+  const feed = useStock((state) => state.feed);
   const openSignal = useStock((state) => state.openSignal);
-  const ranked = [...INSTRUMENTS].sort((a, b) => moverScore(b.ticker, quotes) - moverScore(a.ticker, quotes)).slice(0, 6);
+  const live = feed.ok ? computeLiveSignals(quotes) : [];
+  const ranked = [...INSTRUMENTS].sort((a, b) => moverScore(b.ticker, quotes, live) - moverScore(a.ticker, quotes, live)).slice(0, 6);
 
   return (
     <div className="grid gap-4">
@@ -451,7 +477,7 @@ export function ScannerScreen() {
         <ul className="mt-3 divide-y divide-line">
           {ranked.map((item) => {
             const quote = quotes[item.ticker];
-            const signal = signalForTicker(item.ticker);
+            const signal = liveSignalForTicker(live, item.ticker);
             return (
               <li key={item.ticker} className="flex items-center gap-3 py-3">
                 <div className="min-w-0 flex-1">
@@ -557,7 +583,7 @@ function AlertCard({ alert, unread, onOpen }: { alert: AlertItem; unread: boolea
           {unread ? <span className="font-mono text-xs text-primary">NEW</span> : null}
         </div>
         <p className="mt-2 font-mono text-xs text-faint">
-          {alert.ticker} · Timestamp: {formatStamp(alert.minutesAgo)} · Probability: {alert.probability}%
+          {alert.ticker} · Timestamp: {formatStamp(alert.minutesAgo)} · Score: {alert.score}%
         </p>
         <p className="mt-3 text-sm leading-relaxed text-muted">“{alert.body}”</p>
       </button>
@@ -568,9 +594,9 @@ function AlertCard({ alert, unread, onOpen }: { alert: AlertItem; unread: boolea
 export function PortfolioScreen() {
   const positions = useStock((state) => state.positions);
   const quotes = useStock((state) => state.quotes);
+  const feed = useStock((state) => state.feed);
   const addPosition = useStock((state) => state.addPosition);
   const removePosition = useStock((state) => state.removePosition);
-  const loadSample = useStock((state) => state.loadSample);
   const clearPositions = useStock((state) => state.clearPositions);
   const [ticker, setTicker] = useState(INSTRUMENTS[0].ticker);
   const [shares, setShares] = useState("10");
@@ -587,15 +613,6 @@ export function PortfolioScreen() {
         <EmptyState
           title="No Positions Added"
           body="Add your holdings to unlock portfolio insights."
-          action={
-            <PrimaryButton
-              onClick={() => {
-                loadSample();
-              }}
-            >
-              Load sample book
-            </PrimaryButton>
-          }
         />
         <AddForm
           ticker={ticker}
@@ -632,8 +649,9 @@ export function PortfolioScreen() {
   for (const row of rows) {
     bySector.set(row.item.sector, (bySector.get(row.item.sector) ?? 0) + row.value);
   }
+  const live = feed.ok ? computeLiveSignals(quotes) : [];
   const highVol = rows
-    .filter((row) => signalForTicker(row.position.ticker)?.volatility === "High")
+    .filter((row) => liveSignalForTicker(live, row.position.ticker)?.volatility === "High")
     .reduce((sum, row) => sum + row.value, 0);
   const highShare = total > 0 ? highVol / total : 0;
   const risk = highShare > 0.2 ? "Elevated" : highShare > 0.05 ? "Moderate" : "Contained";
@@ -683,7 +701,7 @@ export function PortfolioScreen() {
         </p>
       </Card>
       <Card>
-        <Eyebrow>AI Note</Eyebrow>
+        <Eyebrow>Note</Eyebrow>
         <p className="mt-3 text-sm leading-relaxed">
           {highShare > 0.05
             ? "Consider balancing with lower-volatility sectors to stabilize drawdowns."
@@ -952,14 +970,14 @@ function Chip({ on, children, onClick }: { on: boolean; children: ReactNode; onC
   );
 }
 
-function visibleSignals(risk: RiskMode, categories: Category[]) {
-  return SIGNALS.filter(
-    (signal) => categories.includes(KIND_CATEGORY[signal.kind]) && inProfile(signal, risk),
-  ).sort((a, b) => b.probability - a.probability);
+function visibleSignals(signals: LiveSignal[], risk: RiskMode, categories: Category[]) {
+  return signals.filter(
+    (signal) => categories.includes(KIND_CATEGORY[signal.kind]) && liveInProfile(signal, risk),
+  ).sort((a, b) => b.score - a.score);
 }
 
-function moverScore(ticker: string, quotes: Record<string, Quote>): number {
+function moverScore(ticker: string, quotes: Record<string, Quote>, signals: LiveSignal[]): number {
   const quote = quotes[ticker];
-  const signal = signalForTicker(ticker);
-  return Math.abs(quote.changePct) * (signal ? 1.35 : 1) + (signal?.probability ?? 0) / 40;
+  const signal = liveSignalForTicker(signals, ticker);
+  return Math.abs(quote.changePct) * (signal ? 1.35 : 1) + (signal?.score ?? 0) / 40;
 }

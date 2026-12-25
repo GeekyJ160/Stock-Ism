@@ -42,21 +42,6 @@ export type Instrument = {
   changePct: number;
 };
 
-export type Signal = {
-  id: string;
-  ticker: string;
-  kind: SignalKind;
-  trend: Trend;
-  trendStrength: Level;
-  volatility: Vol;
-  probability: number;
-  volumeStatus: string;
-  volumeCopy: string;
-  pattern: number;
-  riskLevel: "Low" | "Medium" | "High";
-  note: string;
-  commentary: string;
-};
 
 export type AlertItem = {
   id: string;
@@ -64,7 +49,7 @@ export type AlertItem = {
   category: Category;
   title: string;
   minutesAgo: number;
-  probability: number;
+  score: number;
   body: string;
   signalId?: string;
 };
@@ -135,189 +120,6 @@ export const INSTRUMENTS: Instrument[] = [
   { ticker: "BA", name: "Boeing", sector: "Industrials", cap: "Large", price: 178.2, changePct: -0.38 },
 ];
 
-export const SIGNALS: Signal[] = [
-  {
-    id: "sig-iot",
-    ticker: "IOT",
-    kind: "Momentum Setup",
-    trend: "Up",
-    trendStrength: "High",
-    volatility: "Low",
-    probability: 72,
-    volumeStatus: "Elevated",
-    volumeCopy: "Unusual inflow detected.",
-    pattern: 78,
-    riskLevel: "Medium",
-    note: "Continuation likely. Watch for volume confirmation.",
-    commentary: "Momentum shift forming. Probability favors continuation if volume holds.",
-  },
-  {
-    id: "sig-avgo",
-    ticker: "AVGO",
-    kind: "Momentum Setup",
-    trend: "Up",
-    trendStrength: "High",
-    volatility: "Low",
-    probability: 74,
-    volumeStatus: "Elevated",
-    volumeCopy: "Inflow above the 20-session norm.",
-    pattern: 76,
-    riskLevel: "Low",
-    note: "Trend is orderly. No chase required.",
-    commentary: "Large-cap leadership is intact. Adds only make sense on a pause, not a spike.",
-  },
-  {
-    id: "sig-pltr",
-    ticker: "PLTR",
-    kind: "Pattern Match",
-    trend: "Up",
-    trendStrength: "High",
-    volatility: "Moderate",
-    probability: 69,
-    volumeStatus: "Building",
-    volumeCopy: "Volume is rising, not yet extreme.",
-    pattern: 74,
-    riskLevel: "Medium",
-    note: "Pattern is constructive. Wait for the range to resolve.",
-    commentary: "Historical matches favor continuation. The setup is early, not confirmed.",
-  },
-  {
-    id: "sig-lly",
-    ticker: "LLY",
-    kind: "Sector Rotation",
-    trend: "Up",
-    trendStrength: "Medium",
-    volatility: "Low",
-    probability: 67,
-    volumeStatus: "Steady",
-    volumeCopy: "Participation is broad inside healthcare.",
-    pattern: 71,
-    riskLevel: "Low",
-    note: "Rotation into healthcare is orderly.",
-    commentary: "Sector bid is real. Single-name risk stays modest if the trend holds.",
-  },
-  {
-    id: "sig-gs",
-    ticker: "GS",
-    kind: "Momentum Setup",
-    trend: "Up",
-    trendStrength: "Medium",
-    volatility: "Moderate",
-    probability: 66,
-    volumeStatus: "Steady",
-    volumeCopy: "No unusual block prints.",
-    pattern: 64,
-    riskLevel: "Medium",
-    note: "Financials bid is holding. Not a leadership change.",
-    commentary: "Momentum is positive and unremarkable. Size it as a secondary setup.",
-  },
-  {
-    id: "sig-crwd",
-    ticker: "CRWD",
-    kind: "Pattern Match",
-    trend: "Up",
-    trendStrength: "Medium",
-    volatility: "Low",
-    probability: 64,
-    volumeStatus: "Normal",
-    volumeCopy: "Volume is inside the usual band.",
-    pattern: 70,
-    riskLevel: "Low",
-    note: "Pattern match is decent. Catalyst is missing.",
-    commentary: "Structure is clean. Probability does not justify urgency.",
-  },
-  {
-    id: "sig-jpm",
-    ticker: "JPM",
-    kind: "Pattern Match",
-    trend: "Up",
-    trendStrength: "Medium",
-    volatility: "Low",
-    probability: 63,
-    volumeStatus: "Normal",
-    volumeCopy: "Flow is balanced.",
-    pattern: 66,
-    riskLevel: "Low",
-    note: "Quiet trend. Useful as a stabilizer, not a lead.",
-    commentary: "Continuation is possible. Nothing in the tape argues for speed.",
-  },
-  {
-    id: "sig-cat",
-    ticker: "CAT",
-    kind: "Sector Rotation",
-    trend: "Up",
-    trendStrength: "Medium",
-    volatility: "Moderate",
-    probability: 63,
-    volumeStatus: "Building",
-    volumeCopy: "Industrials are participating, not leading.",
-    pattern: 62,
-    riskLevel: "Medium",
-    note: "Rotation is early. Trend stability is the tell.",
-    commentary: "Multiple sectors are showing early rotation. This one is not confirmed.",
-  },
-  {
-    id: "sig-smci",
-    ticker: "SMCI",
-    kind: "Volatility Spike",
-    trend: "Up",
-    trendStrength: "High",
-    volatility: "High",
-    probability: 61,
-    volumeStatus: "Elevated",
-    volumeCopy: "Range expansion with heavy prints.",
-    pattern: 58,
-    riskLevel: "High",
-    note: "Move is fast. Confirmation is incomplete.",
-    commentary: "Volatility is doing the work. Smaller size until the range cools.",
-  },
-  {
-    id: "sig-amd",
-    ticker: "AMD",
-    kind: "Volatility Spike",
-    trend: "Up",
-    trendStrength: "Medium",
-    volatility: "Moderate",
-    probability: 59,
-    volumeStatus: "Elevated",
-    volumeCopy: "Short-term volume is hot versus last week.",
-    pattern: 55,
-    riskLevel: "Medium",
-    note: "Semi bid is broad. This name is the noisy one.",
-    commentary: "A spike without a base. Treat it as a watch item, not a core.",
-  },
-  {
-    id: "sig-xom",
-    ticker: "XOM",
-    kind: "Risk Warning",
-    trend: "Down",
-    trendStrength: "Medium",
-    volatility: "Moderate",
-    probability: 58,
-    volumeStatus: "Rising",
-    volumeCopy: "Selling is steady, not panicked.",
-    pattern: 49,
-    riskLevel: "Medium",
-    note: "Energy is weakening. Do not average a fading tape.",
-    commentary: "Downside pressure is orderly. The warning is about exposure, not a crash call.",
-  },
-  {
-    id: "sig-cop",
-    ticker: "COP",
-    kind: "Risk Warning",
-    trend: "Down",
-    trendStrength: "Low",
-    volatility: "High",
-    probability: 48,
-    volumeStatus: "Erratic",
-    volumeCopy: "Prints are uneven. No clean bid.",
-    pattern: 41,
-    riskLevel: "High",
-    note: "High-vol fade. Outside a conservative book.",
-    commentary: "Probability does not favor a turn. Reduce, don't explain the position.",
-  },
-];
-
 export const SEED_ALERTS: AlertItem[] = [
   {
     id: "al-iot",
@@ -325,7 +127,7 @@ export const SEED_ALERTS: AlertItem[] = [
     category: "momentum",
     title: "Momentum Alert — Mid-Cap Tech",
     minutesAgo: 8,
-    probability: 72,
+    score: 72,
     body: "Momentum rising. Watch for breakout confirmation.",
     signalId: "sig-iot",
   },
@@ -335,7 +137,7 @@ export const SEED_ALERTS: AlertItem[] = [
     category: "momentum",
     title: "Momentum Alert — Large-Cap Tech",
     minutesAgo: 22,
-    probability: 74,
+    score: 74,
     body: "Continuation likely. Volume still supportive.",
     signalId: "sig-avgo",
   },
@@ -345,7 +147,7 @@ export const SEED_ALERTS: AlertItem[] = [
     category: "momentum",
     title: "Momentum Alert — Large-Cap Financials",
     minutesAgo: 47,
-    probability: 66,
+    score: 66,
     body: "Financials bid holding. Trend strength moderate.",
     signalId: "sig-gs",
   },
@@ -355,7 +157,7 @@ export const SEED_ALERTS: AlertItem[] = [
     category: "volatility",
     title: "Volatility Alert — Mid-Cap Tech",
     minutesAgo: 14,
-    probability: 61,
+    score: 61,
     body: "Range expanding. Size smaller until it cools.",
     signalId: "sig-smci",
   },
@@ -365,7 +167,7 @@ export const SEED_ALERTS: AlertItem[] = [
     category: "volatility",
     title: "Volatility Alert — Large-Cap Tech",
     minutesAgo: 36,
-    probability: 59,
+    score: 59,
     body: "Volatility up in semis. Confirmation missing.",
     signalId: "sig-amd",
   },
@@ -375,7 +177,7 @@ export const SEED_ALERTS: AlertItem[] = [
     category: "sector",
     title: "Sector Alert — Large-Cap Healthcare",
     minutesAgo: 19,
-    probability: 67,
+    score: 67,
     body: "Healthcare rotation building. Momentum positive.",
     signalId: "sig-lly",
   },
@@ -385,24 +187,13 @@ export const SEED_ALERTS: AlertItem[] = [
     category: "sector",
     title: "Sector Alert — Large-Cap Industrials",
     minutesAgo: 54,
-    probability: 63,
+    score: 63,
     body: "Industrials participating. Not a leadership shift yet.",
     signalId: "sig-cat",
   },
 ];
 
-export const SAMPLE_POSITIONS: Position[] = [
-  { id: "p-avgo", ticker: "AVGO", shares: 10, avg: 176.4 },
-  { id: "p-iot", ticker: "IOT", shares: 40, avg: 36.2 },
-  { id: "p-smci", ticker: "SMCI", shares: 17, avg: 44.8 },
-  { id: "p-xom", ticker: "XOM", shares: 15, avg: 121.5 },
-  { id: "p-jpm", ticker: "JPM", shares: 5, avg: 221 },
-  { id: "p-lly", ticker: "LLY", shares: 2, avg: 860 },
-  { id: "p-cat", ticker: "CAT", shares: 2, avg: 388 },
-];
-
 const instrumentMap = new Map(INSTRUMENTS.map((item) => [item.ticker, item]));
-const signalMap = new Map(SIGNALS.map((item) => [item.id, item]));
 
 export function instrument(ticker: string): Instrument {
   const found = instrumentMap.get(ticker);
@@ -410,13 +201,7 @@ export function instrument(ticker: string): Instrument {
   return found;
 }
 
-export function signalById(id: string): Signal | undefined {
-  return signalMap.get(id);
-}
 
-export function signalForTicker(ticker: string): Signal | undefined {
-  return SIGNALS.find((item) => item.ticker === ticker);
-}
 
 function mulberry32(seed: number) {
   let state = seed >>> 0;
@@ -516,11 +301,11 @@ export function sectorShort(sector: Sector): string {
   return sector === "Technology" ? "Tech" : sector;
 }
 
-export function setupTitle(signal: Signal, item: Instrument): string {
+export function setupTitle(signal: { kind: SignalKind }, item: Instrument): string {
   return `${signal.kind} — ${capLabel(item.cap)} ${sectorShort(item.sector)}`;
 }
 
-export function alertTitle(signal: Signal, item: Instrument): string {
+export function alertTitle(signal: { kind: SignalKind }, item: Instrument): string {
   const kind = signal.kind
     .replace("Setup", "Alert")
     .replace("Spike", "Alert")
@@ -530,11 +315,6 @@ export function alertTitle(signal: Signal, item: Instrument): string {
   return `${kind} — ${capLabel(item.cap)} ${sectorShort(item.sector)}`;
 }
 
-export function inProfile(signal: Signal, risk: RiskMode): boolean {
-  if (risk === "aggressive") return true;
-  if (risk === "balanced") return signal.probability >= 58 && signal.riskLevel !== "High";
-  return signal.probability >= 65 && signal.volatility !== "High" && signal.kind !== "Risk Warning";
-}
 
 export function capitalInsight(capital: number, mode: "card" | "detail"): string {
   const money = formatMoney(capital);
@@ -554,7 +334,7 @@ export function secondaryCapitalLine(capital: number): string {
   return "With $50,000: position-sizing model recommended.";
 }
 
-export function trendCopy(signal: Signal): string {
+export function trendCopy(signal: { trend: Trend }): string {
   if (signal.trend === "Up") return "Momentum increasing across multiple timeframes.";
   if (signal.trend === "Down") return "Momentum fading across the short window.";
   return "No confirmed direction. Waiting on range resolution.";
