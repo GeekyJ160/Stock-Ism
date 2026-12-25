@@ -1,13 +1,11 @@
 import { create } from "zustand";
+import { computeLiveSignals, liveInProfile } from "@/lib/stockism/signals";
 import {
   DEFAULT_PROFILE,
   INSTRUMENTS,
   KIND_CATEGORY,
-  SAMPLE_POSITIONS,
   SEED_ALERTS,
-  SIGNALS,
   alertTitle,
-  inProfile,
   initialQuotes,
   instrument,
   isCategory,
@@ -53,7 +51,6 @@ type State = {
   markAllRead: (ids: string[]) => void;
   addPosition: (position: Omit<Position, "id">) => void;
   removePosition: (id: string) => void;
-  loadSample: () => void;
   clearPositions: () => void;
   dismissToast: () => void;
   applyLive: (rows: LiveRow[], asOf: number) => void;
@@ -84,10 +81,13 @@ function asProfile(value: unknown): Profile | null {
 
 function asPositions(value: unknown): Position[] {
   if (!Array.isArray(value)) return [];
+  // The old sample book was deleted outright: never rehydrate it as holdings.
+  const LEGACY_SAMPLE_IDS = new Set(["p-avgo", "p-iot", "p-smci", "p-xom", "p-jpm", "p-lly", "p-cat"]);
   return value.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const row = item as Partial<Position>;
     if (typeof row.id !== "string" || typeof row.ticker !== "string") return [];
+    if (LEGACY_SAMPLE_IDS.has(row.id)) return [];
     if (!INSTRUMENTS.some((name) => name.ticker === row.ticker)) return [];
     if (typeof row.shares !== "number" || typeof row.avg !== "number") return [];
     if (row.shares <= 0 || row.avg <= 0) return [];
@@ -143,7 +143,6 @@ export const useStock = create<State>((set, get) => ({
       positions: [...state.positions, { ...position, id: `p-${Date.now()}` }],
     })),
   removePosition: (id) => set((state) => ({ positions: state.positions.filter((item) => item.id !== id) })),
-  loadSample: () => set({ positions: SAMPLE_POSITIONS.map((item) => ({ ...item })) }),
   clearPositions: () => set({ positions: [] }),
   dismissToast: () => set({ toast: null }),
   applyLive: (rows, asOf) =>
@@ -171,10 +170,11 @@ export const useStock = create<State>((set, get) => ({
     let extra = state.extra;
     let toast = state.toast;
     if (state.profile.intel && state.profile.frequency === "realtime" && ticks % 8 === 0) {
-      const pool = SIGNALS.filter(
+      const live = computeLiveSignals(state.quotes);
+      const pool = live.filter(
         (signal) =>
           state.profile.categories.includes(KIND_CATEGORY[signal.kind]) &&
-          inProfile(signal, state.profile.risk),
+          liveInProfile(signal, state.profile.risk),
       );
       const recent = new Set(extra.slice(-3).map((item) => item.ticker));
       const pick = pool.filter((signal) => !recent.has(signal.ticker));
@@ -187,7 +187,7 @@ export const useStock = create<State>((set, get) => ({
           category: KIND_CATEGORY[chosen.kind],
           title: alertTitle(chosen, item),
           minutesAgo: 0,
-          probability: chosen.probability,
+          score: chosen.score,
           body: chosen.note,
           signalId: chosen.id,
         };
