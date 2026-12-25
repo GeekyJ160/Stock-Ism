@@ -11,10 +11,13 @@ import {
 
 /**
  * Signals computed at render time from the live Yahoo Finance quote feed
- * (the same spark feed the app polls every 15 seconds). Nothing here is
- * seeded: every number below comes from a live quote's day move and its
- * intraday close series. The feed does not report volume, so volume is
- * deliberately not part of the score.
+ * (the same spark feed the app polls every 15 seconds). Provenance is
+ * enforced per quote: only quotes actually received from the feed
+ * (source === "live") with enough real intraday closes are scored. Seed
+ * placeholders for tickers the feed has not returned — including on a
+ * partial response — never produce a score, trend, volatility read, or
+ * alert. The feed does not report volume, so volume is deliberately not
+ * part of the score.
  *
  * The score is a heuristic, never a probability model. It is labeled
  * "Setup score" everywhere it appears.
@@ -48,6 +51,9 @@ export const SIGNAL_METHODOLOGY =
   "feed is unavailable, this tab shows no scores instead of placeholders. This feed does not report " +
   "volume, so volume is not part of the score.";
 
+/** Minimum real intraday closes before trend/volatility are meaningful. */
+export const MIN_LIVE_CLOSES = 5;
+
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
@@ -57,13 +63,16 @@ function round(value: number): number {
 }
 
 export function computeLiveSignals(quotes: Record<string, Quote>): LiveSignal[] {
-  const spyMove = quotes.SPY?.changePct ?? 0;
+  // Relative strength is only real when SPY itself came from the feed.
+  const spy = quotes.SPY;
+  const spyMove = spy?.source === "live" && Number.isFinite(spy.changePct) ? spy.changePct : null;
   const signals: LiveSignal[] = [];
   for (const item of INSTRUMENTS) {
     const quote = quotes[item.ticker];
-    if (!quote) continue;
-    const series = quote.series.filter((value) => Number.isFinite(value));
-    if (series.length < 2) continue;
+    if (!quote || quote.source !== "live") continue;
+    if (!Number.isFinite(quote.price) || !Number.isFinite(quote.changePct)) continue;
+    const series = quote.series.filter((value) => Number.isFinite(value) && value > 0);
+    if (series.length < MIN_LIVE_CLOSES) continue;
     const first = series[0];
     const last = series[series.length - 1];
     if (first <= 0) continue;
@@ -75,7 +84,7 @@ export function computeLiveSignals(quotes: Record<string, Quote>): LiveSignal[] 
       Math.abs(trendPct) >= 1 ? "High" : Math.abs(trendPct) >= 0.4 ? "Medium" : "Low";
     const volatility: Vol = rangePct >= 3 ? "High" : rangePct >= 1.2 ? "Moderate" : "Low";
     const changePct = quote.changePct;
-    const relativePct = round(changePct - spyMove);
+    const relativePct = spyMove == null ? 0 : round(changePct - spyMove);
     const score = Math.round(
       clamp(
         50 +
@@ -112,7 +121,8 @@ export function computeLiveSignals(quotes: Record<string, Quote>): LiveSignal[] 
     const direction = changePct >= 0 ? "up" : "down";
     const note =
       `${item.ticker} is ${direction} ${formatPct(changePct)} today, ` +
-      `intraday trend ${formatPct(trendPct)}, ${formatPct(relativePct)} vs SPY.`;
+      `intraday trend ${formatPct(trendPct)}` +
+      (spyMove == null ? "." : `, ${formatPct(relativePct)} vs SPY.`);
     const commentary =
       trend === "Up"
         ? `Live tape: ${item.ticker} is rising with a ${trendStrength.toLowerCase()} intraday trend and a ${rangePct}% session range.`

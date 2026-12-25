@@ -1,10 +1,9 @@
 import { create } from "zustand";
-import { computeLiveSignals, liveInProfile } from "@/lib/stockism/signals";
+import { computeLiveSignals, liveInProfile } from "./signals.ts";
 import {
   DEFAULT_PROFILE,
   INSTRUMENTS,
   KIND_CATEGORY,
-  SEED_ALERTS,
   alertTitle,
   initialQuotes,
   instrument,
@@ -17,7 +16,7 @@ import {
   type Profile,
   type Quote,
   type Screen,
-} from "@/lib/stockism/model";
+} from "./model.ts";
 
 const KEY = "stockism-v1";
 
@@ -40,7 +39,6 @@ type State = {
   feed: Feed;
   screen: Screen;
   selectedId: string | null;
-  pulse: number;
   ticks: number;
   hydrate: () => void;
   persist: () => void;
@@ -106,7 +104,6 @@ export const useStock = create<State>((set, get) => ({
   feed: EMPTY_FEED,
   screen: "home",
   selectedId: null,
-  pulse: 0,
   ticks: 0,
   hydrate: () => {
     try {
@@ -149,12 +146,16 @@ export const useStock = create<State>((set, get) => ({
     set((state) => {
       const quotes = { ...state.quotes };
       for (const row of rows) {
-        const previous = quotes[row.ticker];
+        // Only tickers the feed actually returned become live, and only
+        // with the closes it returned — a short/empty series is never
+        // backfilled from the seed placeholder, so untouched tickers stay
+        // seed and unscored on a partial response.
         quotes[row.ticker] = {
           price: row.price,
           changePct: row.changePct,
           base: row.price,
-          series: row.series.length >= 2 ? row.series : (previous?.series ?? row.series),
+          series: row.series,
+          source: "live",
         };
       }
       return { quotes, feed: { ok: true, asOf, error: null } };
@@ -166,10 +167,12 @@ export const useStock = create<State>((set, get) => ({
   tick: () => {
     const state = get();
     const ticks = state.ticks + 1;
-    const pulse = ticks % 10 === 0 ? (state.pulse + 1) % 4 : state.pulse;
     let extra = state.extra;
     let toast = state.toast;
-    if (state.profile.intel && state.profile.frequency === "realtime" && ticks % 8 === 0) {
+    // No alerts before the first successful fetch: seed quotes must never
+    // be scored into an alert. computeLiveSignals also enforces per-quote
+    // provenance, so a partial feed can only alert on returned tickers.
+    if (state.feed.ok && state.profile.intel && state.profile.frequency === "realtime" && ticks % 8 === 0) {
       const live = computeLiveSignals(state.quotes);
       const pool = live.filter(
         (signal) =>
@@ -195,7 +198,7 @@ export const useStock = create<State>((set, get) => ({
         toast = { id: alert.id, title: alert.title, body: alert.body, signalId: alert.signalId };
       }
     }
-    set({ ticks, pulse, extra, toast });
+    set({ ticks, extra, toast });
   },
   finishOnboarding: (profile) => set({ profile, screen: "home" }),
   resetSystem: () => {
@@ -210,12 +213,8 @@ export const useStock = create<State>((set, get) => ({
       selectedId: null,
       quotes: initialQuotes(),
       feed: EMPTY_FEED,
-      pulse: 0,
       ticks: 0,
     });
   },
 }));
 
-export function allAlerts(extra: AlertItem[]): AlertItem[] {
-  return [...extra, ...SEED_ALERTS];
-}

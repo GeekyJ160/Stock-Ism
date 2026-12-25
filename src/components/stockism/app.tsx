@@ -13,7 +13,7 @@ import {
 } from "@/components/stockism/screens";
 import { marketStatus, type Screen } from "@/lib/stockism/model";
 import { fetchYahooQuotes } from "@/lib/stockism/quotes";
-import { allAlerts, useStock } from "@/lib/stockism/store";
+import { useStock } from "@/lib/stockism/store";
 
 const NAV: { id: Screen; label: string; icon: typeof Activity }[] = [
   { id: "home", label: "Home", icon: Activity },
@@ -110,7 +110,7 @@ function Shell() {
 
   const status = marketStatus(feed.asOf);
   const feedText = feed.error && !feed.ok ? "Yahoo down" : feed.error ? "Yahoo delayed" : `Yahoo · ${status.label}`;
-  const unread = allAlerts(extra).filter(
+  const unread = extra.filter(
     (alert) => categories.includes(alert.category) && !read.includes(alert.id),
   ).length;
   const active = screen === "detail" ? "signals" : screen;
