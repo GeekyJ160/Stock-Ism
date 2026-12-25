@@ -66,6 +66,13 @@ export type Quote = {
   changePct: number;
   base: number;
   series: number[];
+  /**
+   * Provenance. "seed" quotes are generated placeholders that only keep the
+   * layout populated before the first fetch; they must never be scored,
+   * alerted on, or presented as live market data. Only quotes actually
+   * received from the feed ("live") may drive signals and live surfaces.
+   */
+  source: "seed" | "live";
 };
 
 export const CATEGORIES: { id: Category; label: string; short: string }[] = [
@@ -94,13 +101,6 @@ export const DEFAULT_PROFILE: Profile = {
   intel: true,
 };
 
-export const PULSE_LINES = [
-  "Momentum rising in mid-cap tech. Volatility stable.",
-  "Healthcare bid is firm. Energy still softening.",
-  "Financials neutral. Large-cap trend steady.",
-  "Small-cap ranges widening. Leadership has not rotated.",
-];
-
 export const INSTRUMENTS: Instrument[] = [
   { ticker: "IOT", name: "Samsara", sector: "Technology", cap: "Mid", price: 38.4, changePct: 2.35 },
   { ticker: "AVGO", name: "Broadcom", sector: "Technology", cap: "Large", price: 184.2, changePct: 1.62 },
@@ -118,79 +118,6 @@ export const INSTRUMENTS: Instrument[] = [
   { ticker: "GS", name: "Goldman Sachs", sector: "Financials", cap: "Large", price: 524, changePct: 0.94 },
   { ticker: "CAT", name: "Caterpillar", sector: "Industrials", cap: "Large", price: 396.7, changePct: 0.61 },
   { ticker: "BA", name: "Boeing", sector: "Industrials", cap: "Large", price: 178.2, changePct: -0.38 },
-];
-
-export const SEED_ALERTS: AlertItem[] = [
-  {
-    id: "al-iot",
-    ticker: "IOT",
-    category: "momentum",
-    title: "Momentum Alert — Mid-Cap Tech",
-    minutesAgo: 8,
-    score: 72,
-    body: "Momentum rising. Watch for breakout confirmation.",
-    signalId: "sig-iot",
-  },
-  {
-    id: "al-avgo",
-    ticker: "AVGO",
-    category: "momentum",
-    title: "Momentum Alert — Large-Cap Tech",
-    minutesAgo: 22,
-    score: 74,
-    body: "Continuation likely. Volume still supportive.",
-    signalId: "sig-avgo",
-  },
-  {
-    id: "al-gs",
-    ticker: "GS",
-    category: "momentum",
-    title: "Momentum Alert — Large-Cap Financials",
-    minutesAgo: 47,
-    score: 66,
-    body: "Financials bid holding. Trend strength moderate.",
-    signalId: "sig-gs",
-  },
-  {
-    id: "al-smci",
-    ticker: "SMCI",
-    category: "volatility",
-    title: "Volatility Alert — Mid-Cap Tech",
-    minutesAgo: 14,
-    score: 61,
-    body: "Range expanding. Size smaller until it cools.",
-    signalId: "sig-smci",
-  },
-  {
-    id: "al-amd",
-    ticker: "AMD",
-    category: "volatility",
-    title: "Volatility Alert — Large-Cap Tech",
-    minutesAgo: 36,
-    score: 59,
-    body: "Volatility up in semis. Confirmation missing.",
-    signalId: "sig-amd",
-  },
-  {
-    id: "al-lly",
-    ticker: "LLY",
-    category: "sector",
-    title: "Sector Alert — Large-Cap Healthcare",
-    minutesAgo: 19,
-    score: 67,
-    body: "Healthcare rotation building. Momentum positive.",
-    signalId: "sig-lly",
-  },
-  {
-    id: "al-cat",
-    ticker: "CAT",
-    category: "sector",
-    title: "Sector Alert — Large-Cap Industrials",
-    minutesAgo: 54,
-    score: 63,
-    body: "Industrials participating. Not a leadership shift yet.",
-    signalId: "sig-cat",
-  },
 ];
 
 const instrumentMap = new Map(INSTRUMENTS.map((item) => [item.ticker, item]));
@@ -240,6 +167,7 @@ export function initialQuotes(): Record<string, Quote> {
       changePct: item.changePct,
       base: item.price,
       series: makeSeries(item.ticker, item.price, item.changePct),
+      source: "seed",
     };
   }
   return quotes;
@@ -381,15 +309,19 @@ export function sectorBoards(quotes: Record<string, Quote>): {
   avg: number;
   strength: string;
   score: number;
+  /** How many feed-received quotes back this tile; 0 means no live data. */
+  liveCount: number;
 }[] {
   const names: Sector[] = ["Technology", "Energy", "Financials", "Healthcare", "Industrials"];
   return names.map((name) => {
+    const liveCount = liveSectorQuotes(quotes, name).length;
     const avg = sectorAvg(quotes, name);
     return {
       name,
       avg,
-      strength: sectorWord(avg),
-      score: Math.max(8, Math.min(96, Math.round(50 + avg * 14))),
+      strength: liveCount === 0 ? "No live data" : sectorWord(avg),
+      score: liveCount === 0 ? 0 : Math.max(8, Math.min(96, Math.round(50 + avg * 14))),
+      liveCount,
     };
   });
 }
@@ -402,14 +334,27 @@ function sectorWord(avg: number): string {
   return "Neutral";
 }
 
+function liveSectorQuotes(quotes: Record<string, Quote>, sector: Sector): Quote[] {
+  return INSTRUMENTS.filter((item) => item.sector === sector)
+    .map((item) => quotes[item.ticker])
+    .filter((quote): quote is Quote => quote?.source === "live");
+}
+
+/** Average day move across feed-received quotes only; seed quotes never count. */
 export function sectorAvg(quotes: Record<string, Quote>, sector: Sector): number {
-  const rows = INSTRUMENTS.filter((item) => item.sector === sector);
-  return rows.reduce((sum, item) => sum + (quotes[item.ticker]?.changePct ?? 0), 0) / (rows.length || 1);
+  const rows = liveSectorQuotes(quotes, sector);
+  if (rows.length === 0) return 0;
+  return rows.reduce((sum, quote) => sum + quote.changePct, 0) / rows.length;
 }
 
 export function bookVolatility(quotes: Record<string, Quote>): { level: string; note: string } {
-  const moves = INSTRUMENTS.map((item) => Math.abs(quotes[item.ticker]?.changePct ?? 0));
-  const avg = moves.reduce((sum, value) => sum + value, 0) / (moves.length || 1);
+  const moves = INSTRUMENTS.map((item) => quotes[item.ticker])
+    .filter((quote): quote is Quote => quote?.source === "live")
+    .map((quote) => Math.abs(quote.changePct));
+  if (moves.length === 0) {
+    return { level: "Unavailable", note: "Waiting on live quotes — no volatility read yet." };
+  }
+  const avg = moves.reduce((sum, value) => sum + value, 0) / moves.length;
   if (avg >= 1.8) return { level: "Elevated", note: "Wide session. Size down on the fast names." };
   if (avg >= 0.7) return { level: "Moderate", note: "Ordinary session range. Breakouts still need volume." };
   return { level: "Low", note: "Tight session. Most of the book is drifting." };
@@ -417,8 +362,14 @@ export function bookVolatility(quotes: Record<string, Quote>): { level: string; 
 
 export function pulseFromQuotes(quotes: Record<string, Quote>): string | null {
   const spy = quotes.SPY;
-  if (!spy) return null;
-  return `SPY ${formatPct(spy.changePct)}. Tech ${formatPct(sectorAvg(quotes, "Technology"))}. Energy ${formatPct(sectorAvg(quotes, "Energy"))}.`;
+  if (!spy || spy.source !== "live") return null;
+  const parts = [`SPY ${formatPct(spy.changePct)}`];
+  for (const sector of ["Technology", "Energy"] as const) {
+    if (liveSectorQuotes(quotes, sector).length > 0) {
+      parts.push(`${sectorShort(sector)} ${formatPct(sectorAvg(quotes, sector))}`);
+    }
+  }
+  return `${parts.join(". ")}.`;
 }
 
 export function marketStatus(asOf: number | null, now = Date.now()): { live: boolean; label: string } {

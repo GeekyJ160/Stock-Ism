@@ -5,7 +5,6 @@ import { Card, EmptyState, Eyebrow, GhostButton, Meter, PrimaryButton, Spark } f
 import {
   CATEGORIES,
   INSTRUMENTS,
-  PULSE_LINES,
   bookVolatility,
   breakdownText,
   capitalInsight,
@@ -37,13 +36,12 @@ import {
   liveSignalForTicker,
   type LiveSignal,
 } from "@/lib/stockism/signals";
-import { allAlerts, useStock } from "@/lib/stockism/store";
+import { useStock } from "@/lib/stockism/store";
 
 export function HomeScreen() {
   const profile = useStock((state) => state.profile);
   const read = useStock((state) => state.read);
   const extra = useStock((state) => state.extra);
-  const pulse = useStock((state) => state.pulse);
   const quotes = useStock((state) => state.quotes);
   const feed = useStock((state) => state.feed);
   const setScreen = useStock((state) => state.setScreen);
@@ -52,15 +50,17 @@ export function HomeScreen() {
   const live = feed.ok ? computeLiveSignals(quotes) : [];
   const visible = visibleSignals(live, profile.risk, profile.categories);
   const top = visible.slice(0, 3);
-  const alerts = allAlerts(extra).filter(
+  const alerts = extra.filter(
     (alert) => !read.includes(alert.id) && profile.categories.includes(alert.category),
   );
   const vol = bookVolatility(quotes);
   const livePulse = pulseFromQuotes(quotes);
   const pulseLine = !profile.intel
     ? "Monitoring paused. Intelligence mode is off."
-    : (livePulse ?? PULSE_LINES[pulse]);
-  const spark = quotes.SPY?.series ?? quotes.NVDA?.series ?? [1, 2];
+    : (livePulse ?? "Waiting on live quotes — no market read yet.");
+  const sparkQuote =
+    quotes.SPY?.source === "live" ? quotes.SPY : quotes.NVDA?.source === "live" ? quotes.NVDA : null;
+  const spark = sparkQuote && sparkQuote.series.length >= 2 ? sparkQuote.series : null;
 
   return (
     <div className="grid gap-4">
@@ -74,9 +74,11 @@ export function HomeScreen() {
       <Card>
         <Eyebrow>Market Pulse</Eyebrow>
         <p className="mt-3 text-lg leading-snug text-fg">{pulseLine}</p>
-        <div className="mt-4">
-          <Spark values={spark} up={(quotes.SPY?.changePct ?? quotes.NVDA?.changePct ?? 0) >= 0} />
-        </div>
+        {spark ? (
+          <div className="mt-4">
+            <Spark values={spark} up={(sparkQuote?.changePct ?? 0) >= 0} />
+          </div>
+        ) : null}
       </Card>
 
       <Card>
@@ -448,7 +450,9 @@ export function ScannerScreen() {
   const feed = useStock((state) => state.feed);
   const openSignal = useStock((state) => state.openSignal);
   const live = feed.ok ? computeLiveSignals(quotes) : [];
-  const ranked = [...INSTRUMENTS].sort((a, b) => moverScore(b.ticker, quotes, live) - moverScore(a.ticker, quotes, live)).slice(0, 6);
+  const ranked = INSTRUMENTS.filter((item) => quotes[item.ticker]?.source === "live")
+    .sort((a, b) => moverScore(b.ticker, quotes, live) - moverScore(a.ticker, quotes, live))
+    .slice(0, 6);
 
   return (
     <div className="grid gap-4">
@@ -461,8 +465,8 @@ export function ScannerScreen() {
         {sectorBoards(quotes).map((tile) => (
           <Card key={tile.name} className="p-3">
             <p className="text-sm font-medium">{tile.name}</p>
-            <p className={`mt-1 text-sm ${tile.avg >= 0.35 ? "text-primary" : tile.avg <= -0.35 ? "text-risk" : "text-muted"}`}>
-              {tile.strength} · {formatPct(tile.avg)}
+            <p className={`mt-1 text-sm ${tile.liveCount === 0 ? "text-faint" : tile.avg >= 0.35 ? "text-primary" : tile.avg <= -0.35 ? "text-risk" : "text-muted"}`}>
+              {tile.liveCount === 0 ? tile.strength : `${tile.strength} · ${formatPct(tile.avg)}`}
             </p>
             <div className="mt-3">
               <Meter score={tile.score} />
@@ -474,6 +478,12 @@ export function ScannerScreen() {
         <Eyebrow>Top Movers</Eyebrow>
         <h2 className="mt-2 text-lg font-semibold">Top Active Stocks</h2>
         <p className="mt-1 text-sm text-muted">Ranked by momentum and anomaly detection.</p>
+        {ranked.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">
+            Waiting on live quotes — movers appear once the feed returns prices.
+            {feed.error ? ` Last error: ${feed.error}` : ""}
+          </p>
+        ) : null}
         <ul className="mt-3 divide-y divide-line">
           {ranked.map((item) => {
             const quote = quotes[item.ticker];
@@ -525,7 +535,7 @@ export function AlertsScreen() {
   const toggleRead = useStock((state) => state.toggleRead);
   const openSignal = useStock((state) => state.openSignal);
   const [filter, setFilter] = useState<Category | "all">("all");
-  const alerts = allAlerts(extra).filter((alert) => profile.categories.includes(alert.category));
+  const alerts = extra.filter((alert) => profile.categories.includes(alert.category));
   const shown = alerts.filter((alert) => filter === "all" || alert.category === filter);
 
   return (
@@ -624,7 +634,12 @@ export function PortfolioScreen() {
           onAvg={setAvg}
           onAdd={() => {
             const count = Number(shares);
-            const cost = Number(avg || quotes[ticker].price);
+            const liveQuote = quotes[ticker]?.source === "live" ? quotes[ticker] : null;
+            if (!avg && !liveQuote) {
+              setError("Enter your average cost — no live quote for this ticker yet.");
+              return;
+            }
+            const cost = Number(avg || liveQuote?.price);
             if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(cost) || cost <= 0) {
               setError("Shares and average cost need to be positive numbers.");
               return;
@@ -744,7 +759,12 @@ export function PortfolioScreen() {
         onAvg={setAvg}
         onAdd={() => {
           const count = Number(shares);
-          const cost = Number(avg || quotes[ticker].price);
+          const liveQuote = quotes[ticker]?.source === "live" ? quotes[ticker] : null;
+          if (!avg && !liveQuote) {
+            setError("Enter your average cost — no live quote for this ticker yet.");
+            return;
+          }
+          const cost = Number(avg || liveQuote?.price);
           if (!Number.isFinite(count) || count <= 0 || !Number.isFinite(cost) || cost <= 0) {
             setError("Shares and average cost need to be positive numbers.");
             return;

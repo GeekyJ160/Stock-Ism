@@ -1,10 +1,15 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { computeLiveSignals } from "./signals.ts";
-import type { Quote } from "./model.ts";
+import { computeLiveSignals, MIN_LIVE_CLOSES } from "./signals.ts";
+import { initialQuotes, type Quote } from "./model.ts";
 
-function quote(price: number, changePct: number, series: number[]): Quote {
-  return { price, changePct, base: price, series };
+function quote(
+  price: number,
+  changePct: number,
+  series: number[],
+  source: Quote["source"] = "live",
+): Quote {
+  return { price, changePct, base: price, series, source };
 }
 
 function seriesAround(base: number, drift: number, count = 12): number[] {
@@ -56,5 +61,40 @@ describe("computeLiveSignals", () => {
     });
     const scores = signals.map((s) => s.score);
     assert.deepEqual(scores, [...scores].sort((x, y) => y - x));
+  });
+  it("scores nothing before any fetch: seed quotes are never live", () => {
+    assert.deepEqual(computeLiveSignals(initialQuotes()), []);
+  });
+
+  it("partial feed response scores only returned tickers, not seed placeholders", () => {
+    // Regression: seed state holds every instrument, so a response with
+    // only NVDA used to yield 16 signals incl. a synthetic PLTR score.
+    const quotes = {
+      ...initialQuotes(),
+      NVDA: quote(210, 3.8, seriesAround(202, 0.35)),
+    };
+    const signals = computeLiveSignals(quotes);
+    assert.deepEqual(
+      signals.map((signal) => signal.ticker),
+      ["NVDA"],
+    );
+    assert.equal(signals[0].id, "live-nvda");
+  });
+
+  it("does not score a live quote without enough real closes", () => {
+    const signals = computeLiveSignals({
+      NVDA: quote(210, 3.8, seriesAround(209, 0.35, MIN_LIVE_CLOSES - 1)),
+    });
+    assert.deepEqual(signals, []);
+  });
+
+  it("ignores a seed SPY for relative strength", () => {
+    const signals = computeLiveSignals({
+      NVDA: quote(210, 3.8, seriesAround(202, 0.35)),
+      SPY: quote(600, 5, seriesAround(580, 1.5), "seed"),
+    });
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0].relativePct, 0);
+    assert.ok(!signals[0].note.includes("vs SPY"));
   });
 });
